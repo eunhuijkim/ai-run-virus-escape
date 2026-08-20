@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI RUN : VIRUS ESCAPE</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0a0a12;
+      font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+      color: #e0e0ff;
+      overflow: hidden;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      letter-spacing: 0.15em;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(90deg, #00f0ff, #a855f7);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .subtitle {
+      font-size: 0.75rem;
+      color: #666;
+      margin-bottom: 1rem;
+    }
+
+    #gameCanvas {
+      border: 2px solid #1a1a3a;
+      border-radius: 8px;
+      box-shadow: 0 0 40px rgba(0, 240, 255, 0.15);
+      cursor: pointer;
+      max-width: 100%;
+    }
+
+    .hint {
+      margin-top: 0.75rem;
+      font-size: 0.7rem;
+      color: #555;
+      text-align: center;
+      line-height: 1.6;
+    }
+  </style>
+</head>
+<body>
+  <h1>AI RUN : VIRUS ESCAPE</h1>
+  <p class="subtitle">코드를 뚫고 달려라 — 바이러스를 피하고, 백신을 먹고, 살아남아라!</p>
+  <canvas id="gameCanvas" width="400" height="640"></canvas>
+  <p class="hint">← → 또는 A D : 레인 이동 &nbsp;|&nbsp; 클릭으로 시작 · 사운드 ON</p>
+
+  <script>
+    // ─── Canvas & Assets ───────────────────────────────────────
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+
+    const CHARACTERS = {
+      bbia: { name: '삐아', label: 'AI CHICK' },
+      ore:  { name: '오르', label: 'AI BEAR' }
+    };
+
+    const MANIFEST = {
+      bbia: {
+        front: ['front.png'],
+        run: ['run_0.png', 'run_1.png', 'run_2.png', 'run_3.png', 'run_4.png'],
+        recovery: ['recovery_0.png', 'recovery_1.png', 'recovery_2.png'],
+        hit: ['hit_0.png', 'hit_1.png', 'hit_2.png', 'hit_3.png', 'hit_4.png']
+      },
+      ore: {
+        front: ['front.png'],
+        run: ['run_0.png', 'run_1.png', 'run_2.png', 'run_3.png', 'run_4.png'],
+        recovery: ['recovery_0.png', 'recovery_1.png', 'recovery_2.png'],
+        hit: ['hit_0.png', 'hit_1.png', 'hit_2.png', 'hit_3.png', 'hit_4.png']
+      }
+    };
+
+    const ANIM_SPEED = { run: 90, hit: 110, recovery: 140 };
+    const spriteAssets = { bbia: {}, ore: {} };
+    let assetsReady = false;
+
+    function loadAssets() {
+      const loads = [];
+      for (const [char, anims] of Object.entries(MANIFEST)) {
+        spriteAssets[char] = {};
+        for (const [anim, files] of Object.entries(anims)) {
+          spriteAssets[char][anim] = files.map(file => {
+            const img = new Image();
+            img.src = `sprites/${char}/${file}`;
+            loads.push(new Promise(res => { img.onload = img.onerror = res; }));
+            return img;
+          });
+        }
+      }
+      return Promise.all(loads).then(() => { assetsReady = true; });
+    }
+
+    function drawFrame(charKey, animName, frameIndex, dx, dy, size) {
+      const frames = spriteAssets[charKey]?.[animName];
+      const img = frames?.[frameIndex];
+      if (!img?.complete || !img.naturalWidth) return;
+      const aspect = img.naturalWidth / img.naturalHeight;
+      let dw = size, dh = size;
+      if (aspect > 1) dh = size / aspect;
+      else dw = size * aspect;
+      ctx.drawImage(img, dx + (size - dw) / 2, dy + (size - dh) / 2, dw, dh);
+    }
+
+    // ─── Audio (OpenGameArt.org · CC0) ───────────────────────────
+    // bgm_lobby: bgm_menu.mp3 | bgm_game: bgm_action_1.mp3
+    // heal: health_restore.wav | hit: playerhit.mp3
+    const audio = {
+      unlocked: false,
+      currentBgm: null,
+      lastBgmState: -1
+    };
+
+    function initAudio() {
+      audio.bgmLobby = new Audio('audio/bgm_lobby.mp3');
+      audio.bgmGame = new Audio('audio/bgm_game.mp3');
+      audio.sfxHit = new Audio('audio/hit.mp3');
+      audio.sfxHeal = new Audio('audio/heal.wav');
+      audio.bgmLobby.loop = true;
+      audio.bgmGame.loop = true;
+      audio.bgmLobby.volume = 0.35;
+      audio.bgmGame.volume = 0.42;
+      audio.sfxHit.volume = 0.7;
+      audio.sfxHeal.volume = 0.55;
+    }
+
+    async function unlockAudio() {
+      if (audio.unlocked) return;
+      audio.unlocked = true;
+      try {
+        await audio.bgmLobby.play();
+        audio.bgmLobby.pause();
+        audio.bgmLobby.currentTime = 0;
+      } catch (_) {}
+      syncBgm(true);
+    }
+
+    function syncBgm(force) {
+      if (!audio.unlocked) return;
+      if (!force && audio.lastBgmState === state) return;
+      audio.lastBgmState = state;
+
+      const lobby = state === STATE.TITLE || state === STATE.SELECT || state === STATE.GAMEOVER;
+      const target = lobby ? audio.bgmLobby : audio.bgmGame;
+      const other = lobby ? audio.bgmGame : audio.bgmLobby;
+
+      if (audio.currentBgm === target && !target.paused) return;
+
+      other.pause();
+      other.currentTime = 0;
+      target.currentTime = 0;
+      target.play().catch(() => {});
+      audio.currentBgm = target;
+    }
+
+    function playSfx(name) {
+      if (!audio.unlocked) return;
+      const clip = name === 'hit' ? audio.sfxHit : audio.sfxHeal;
+      clip.currentTime = 0;
+      clip.play().catch(() => {});
+    }
+
+    // ─── Game Constants ────────────────────────────────────────
+    const ROAD = { left: W * 0.1, right: W * 0.9, div1: W * 0.375, div2: W * 0.625 };
+    const LANES = [W * 0.25, W * 0.5, W * 0.75];
+    const SIDE_LANE_W = ROAD.div1 - ROAD.left;
+    const SELECT_CARD = {
+      pad: 8,
+      y: 90,
+      h: 200,
+      w: SIDE_LANE_W - 16,
+      leftX: (ROAD.left + ROAD.div1) / 2,
+      rightX: (ROAD.div2 + ROAD.right) / 2
+    };
+    const PLAYER_Y = H - 130;
+    const PLAYER_SIZE = 72;
+    const MAX_LIVES = 5;
+    const INVINCIBLE_MS = 1200;
+
+    const STATE = { TITLE: 0, SELECT: 1, COUNTDOWN: 2, PLAYING: 3, GAMEOVER: 4 };
+
+    // ─── Game State ────────────────────────────────────────────
+    let state = STATE.TITLE;
+    let selectedChar = 'bbia';
+    let countdown = 3;
+    let countdownTimer = 0;
+
+    let lane = 1;
+    let lives = MAX_LIVES;
+    let score = 0;
+    let highScore = parseInt(localStorage.getItem('aiRunHighScore') || '0', 10);
+    let distance = 0;
+    let speed = 4;
+    let invincibleUntil = 0;
+    let blinkOn = true;
+    let blinkTimer = 0;
+
+    let obstacles = [];
+    let vaccines = [];
+    let spawnTimer = 0;
+    let vaccineTimer = 0;
+    let bgOffset = 0;
+    let codeLines = [];
+
+    // 플레이어 애니메이션: run | hit | recovery
+    let playerAnim = 'run';
+    let animFrame = 0;
+    let animTimer = 0;
+
+    // ─── Init ────────────────────────────────────────────────────
+    function initCodeLines() {
+      codeLines = [];
+      for (let i = 0; i < 20; i++) {
+        codeLines.push({
+          x: Math.random() * W,
+          y: Math.random() * H * 2,
+          text: randomCode(),
+          speed: 1 + Math.random() * 2,
+          alpha: 0.1 + Math.random() * 0.25
+        });
+      }
+    }
+
+    function randomCode() {
+      const snippets = [
+        '01001001', 'if(ai.run)', 'virus.detect()', 'vaccine++',
+        'system.run()', 'data.stream', '01010101', 'escape()',
+        'lane.move()', 'score+=10', 'AI_LAB', 'CODE_CITY'
+      ];
+      return snippets[Math.floor(Math.random() * snippets.length)];
+    }
+
+    function resetGame() {
+      lane = 1;
+      lives = MAX_LIVES;
+      score = 0;
+      distance = 0;
+      speed = 4;
+      invincibleUntil = 0;
+      obstacles = [];
+      vaccines = [];
+      spawnTimer = 0;
+      vaccineTimer = 0;
+      bgOffset = 0;
+      playerAnim = 'run';
+      animFrame = 0;
+      animTimer = 0;
+      initCodeLines();
+    }
+
+    function playAnim(name) {
+      playerAnim = name;
+      animFrame = 0;
+      animTimer = 0;
+    }
+
+    function updatePlayerAnim(dt) {
+      const frames = spriteAssets[selectedChar]?.[playerAnim];
+      if (!frames?.length) return;
+
+      animTimer += dt;
+      if (animTimer < ANIM_SPEED[playerAnim]) return;
+      animTimer = 0;
+      animFrame++;
+
+      if (playerAnim === 'run') {
+        animFrame %= frames.length;
+      } else if (animFrame >= frames.length) {
+        playAnim('run');
+      }
+    }
+
+    function drawPlayer(x, y, size) {
+      drawFrame(selectedChar, playerAnim, animFrame, x, y, size);
+    }
+
+    // ─── Spawning ───────────────────────────────────────────────
+    function spawnObstacle() {
+      const laneIdx = Math.floor(Math.random() * 3);
+      obstacles.push({
+        lane: laneIdx,
+        y: -60,
+        size: 50,
+        passed: false,
+        type: 'virus'
+      });
+    }
+
+    function spawnVaccine() {
+      const laneIdx = Math.floor(Math.random() * 3);
+      vaccines.push({ lane: laneIdx, y: -40, size: 36 });
+    }
+
+    // ─── Drawing Helpers ─────────────────────────────────────────
+    function drawCyberBackground(dt) {
+      ctx.fillStyle = '#0d0d1a';
+      ctx.fillRect(0, 0, W, H);
+
+      // 그리드
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.06)';
+      ctx.lineWidth = 1;
+      bgOffset = (bgOffset + speed * 0.5) % 40;
+      for (let y = bgOffset; y < H; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+      for (let x = 0; x < W; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+
+      // 코드 스트림
+      codeLines.forEach(line => {
+        line.y += line.speed * (speed / 4);
+        if (line.y > H) {
+          line.y = -20;
+          line.x = Math.random() * W;
+          line.text = randomCode();
+        }
+        ctx.globalAlpha = line.alpha;
+        ctx.fillStyle = '#00f0ff';
+        ctx.font = '10px monospace';
+        ctx.fillText(line.text, line.x, line.y);
+      });
+      ctx.globalAlpha = 1;
+
+      // 레인 구분선
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.3)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      [ROAD.div1, ROAD.div2].forEach(x => {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+
+      // 도로 가장자리
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.5)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ROAD.left, 0);
+      ctx.lineTo(ROAD.left, H);
+      ctx.moveTo(ROAD.right, 0);
+      ctx.lineTo(ROAD.right, H);
+      ctx.stroke();
+    }
+
+    function drawVirus(x, y, size) {
+      ctx.save();
+      ctx.translate(x, y);
+
+      // 몸체
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, size / 2);
+      grad.addColorStop(0, '#ff4466');
+      grad.addColorStop(1, '#aa0033');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 8) * Math.PI * 2;
+        const r = i % 2 === 0 ? size / 2 : size / 3;
+        const px = Math.cos(angle) * r;
+        const py = Math.sin(angle) * r;
+        i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 눈
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-8, -5, 6, 0, Math.PI * 2);
+      ctx.arc(8, -5, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.arc(-6, -4, 3, 0, Math.PI * 2);
+      ctx.arc(10, -4, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawVaccine(x, y, size) {
+      ctx.save();
+      ctx.translate(x, y);
+
+      // 캡슐
+      ctx.fillStyle = '#00ff88';
+      ctx.beginPath();
+      ctx.roundRect(-size / 2, -size / 3, size, size * 0.66, size / 4);
+      ctx.fill();
+
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.roundRect(-size / 2, -size / 3, size / 2, size * 0.66, [size / 4, 0, 0, size / 4]);
+      ctx.fill();
+
+      // 십자
+      ctx.strokeStyle = '#00aa55';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -size / 4);
+      ctx.lineTo(0, size / 4);
+      ctx.moveTo(-size / 6, 0);
+      ctx.lineTo(size / 6, 0);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawHearts() {
+      const heartSize = 18;
+      const startX = 12;
+      for (let i = 0; i < MAX_LIVES; i++) {
+        ctx.font = `${heartSize}px serif`;
+        ctx.fillText(i < lives ? '❤️' : '🖤', startX + i * (heartSize + 4), 28);
+      }
+    }
+
+    function drawHUD() {
+      ctx.fillStyle = '#00f0ff';
+      ctx.font = 'bold 16px monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(`SCORE ${score}`, W - 12, 28);
+      ctx.textAlign = 'left';
+      drawHearts();
+    }
+
+    // ─── Screens ─────────────────────────────────────────────────
+    function drawTitle() {
+      drawCyberBackground(0);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#00f0ff';
+      ctx.font = 'bold 28px monospace';
+      ctx.fillText('AI RUN', W / 2, H * 0.22);
+      ctx.fillStyle = '#a855f7';
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText('VIRUS ESCAPE', W / 2, H * 0.28);
+
+      ctx.fillStyle = '#888';
+      ctx.font = '14px sans-serif';
+      ctx.fillText('클릭 또는 아무 키나 눌러 시작', W / 2, H * 0.42);
+
+      // 미리보기 캐릭터 (정면)
+      drawFrame('bbia', 'front', 0, W / 2 - 90, H * 0.48, 70);
+      drawFrame('ore', 'front', 0, W / 2 + 20, H * 0.48, 70);
+
+      ctx.fillStyle = '#666';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('삐아', W / 2 - 55, H * 0.62);
+      ctx.fillText('오르', W / 2 + 55, H * 0.62);
+
+      if (highScore > 0) {
+        ctx.fillStyle = '#555';
+        ctx.font = '13px monospace';
+        ctx.fillText(`BEST ${highScore}`, W / 2, H * 0.75);
+      }
+    }
+
+    function drawCharacterSelect() {
+      drawCyberBackground(0);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e0e0ff';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('캐릭터를 선택하세요', W / 2, 60);
+
+      const { y: cardY, h: cardH, w: cardW, leftX, rightX } = SELECT_CARD;
+      const spriteSize = Math.min(72, cardW - 12);
+
+      const cards = [
+        { key: 'bbia', x: leftX },
+        { key: 'ore',  x: rightX }
+      ];
+
+      cards.forEach(({ key, x }) => {
+        const selected = selectedChar === key;
+        const cardLeft = x - cardW / 2;
+
+        ctx.fillStyle = selected ? 'rgba(0, 240, 255, 0.15)' : 'rgba(255,255,255,0.03)';
+        ctx.strokeStyle = selected ? '#00f0ff' : '#333';
+        ctx.lineWidth = selected ? 2 : 1;
+        ctx.beginPath();
+        ctx.roundRect(cardLeft, cardY, cardW, cardH, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        drawFrame(key, 'front', 0, x - spriteSize / 2, cardY + 18, spriteSize);
+
+        ctx.fillStyle = selected ? '#00f0ff' : '#aaa';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText(CHARACTERS[key].name, x, cardY + cardH - 58);
+        ctx.fillStyle = '#666';
+        ctx.font = '10px monospace';
+        ctx.fillText(CHARACTERS[key].label, x, cardY + cardH - 40);
+
+        if (selected) {
+          ctx.fillStyle = '#00f0ff';
+          ctx.font = '11px sans-serif';
+          ctx.fillText('✓ 선택됨', x, cardY + cardH - 18);
+        }
+      });
+
+      // START 버튼
+      ctx.fillStyle = '#a855f7';
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - 80, H - 120, 160, 44, 8);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText('START', W / 2, H - 92);
+
+      ctx.fillStyle = '#555';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('← → 로 캐릭터 변경', W / 2, H - 55);
+    }
+
+    function drawCountdown() {
+      drawCyberBackground(0);
+      drawFrame(selectedChar, 'run', 0, LANES[lane] - PLAYER_SIZE / 2, PLAYER_Y, PLAYER_SIZE);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#00f0ff';
+      ctx.font = 'bold 80px monospace';
+      ctx.fillText(String(countdown), W / 2, H / 2);
+    }
+
+    function drawGameOver() {
+      drawCyberBackground(0);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ff4466';
+      ctx.font = 'bold 14px monospace';
+      ctx.fillText('SYSTEM ERROR', W / 2, H * 0.25);
+
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 32px sans-serif';
+      ctx.fillText('GAME OVER', W / 2, H * 0.33);
+
+      const hitFrames = spriteAssets[selectedChar]?.hit;
+      const lastHit = hitFrames ? hitFrames.length - 1 : 0;
+      drawFrame(selectedChar, 'hit', lastHit, W / 2 - 40, H * 0.36, 80);
+
+      ctx.fillStyle = '#888';
+      ctx.font = '14px monospace';
+      ctx.fillText('SCORE', W / 2, H * 0.52);
+      ctx.fillStyle = '#00f0ff';
+      ctx.font = 'bold 36px monospace';
+      ctx.fillText(String(score), W / 2, H * 0.58);
+
+      ctx.fillStyle = '#666';
+      ctx.font = '14px monospace';
+      ctx.fillText('BEST', W / 2, H * 0.65);
+      ctx.fillStyle = '#a855f7';
+      ctx.font = 'bold 24px monospace';
+      ctx.fillText(String(highScore), W / 2, H * 0.70);
+
+      // RESTART 버튼
+      ctx.fillStyle = '#00f0ff';
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - 90, H * 0.76, 180, 40, 8);
+      ctx.fill();
+      ctx.fillStyle = '#0a0a12';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('RESTART', W / 2, H * 0.785);
+
+      ctx.fillStyle = '#444';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('캐릭터 변경하려면 C 키', W / 2, H * 0.88);
+    }
+
+    // ─── Game Logic ──────────────────────────────────────────────
+    function moveLane(dir) {
+      const next = lane + dir;
+      if (next >= 0 && next <= 2) lane = next;
+    }
+
+    function checkCollision(objLane, objY, objSize) {
+      const playerX = LANES[lane];
+      const objX = LANES[objLane];
+      const hitY = Math.abs(objY - PLAYER_Y) < (PLAYER_SIZE + objSize) / 2 * 0.7;
+      const hitX = Math.abs(playerX - objX) < 30;
+      return hitX && hitY;
+    }
+
+    function takeDamage() {
+      if (Date.now() < invincibleUntil) return;
+      lives--;
+      invincibleUntil = Date.now() + INVINCIBLE_MS;
+      playAnim('hit');
+      playSfx('hit');
+      if (lives <= 0) {
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem('aiRunHighScore', String(highScore));
+        }
+        state = STATE.GAMEOVER;
+      }
+    }
+
+    function updatePlaying(dt) {
+      updatePlayerAnim(dt);
+
+      distance += speed * 0.1;
+      score += Math.floor(speed * 0.3);
+
+      // 난이도 증가
+      speed = Math.min(12, 4 + distance / 800);
+
+      // 장애물 스폰
+      spawnTimer += dt;
+      const spawnInterval = Math.max(800, 1800 - distance * 0.5);
+      if (spawnTimer > spawnInterval) {
+        spawnObstacle();
+        spawnTimer = 0;
+      }
+
+      // 백신 스폰
+      vaccineTimer += dt;
+      if (vaccineTimer > 4000 + Math.random() * 3000) {
+        spawnVaccine();
+        vaccineTimer = 0;
+      }
+
+      // 장애물 이동 & 충돌
+      obstacles.forEach(obs => {
+        obs.y += speed;
+        if (checkCollision(obs.lane, obs.y, obs.size)) {
+          takeDamage();
+        }
+        if (!obs.passed && obs.y > PLAYER_Y + 20) {
+          obs.passed = true;
+          score += 20;
+        }
+      });
+      obstacles = obstacles.filter(o => o.y < H + 60);
+
+      // 백신 이동 & 획득
+      vaccines.forEach(vac => {
+        vac.y += speed;
+        if (checkCollision(vac.lane, vac.y, vac.size)) {
+          vac.collected = true;
+          playAnim('recovery');
+          playSfx('heal');
+          if (lives < MAX_LIVES) {
+            lives++;
+            score += 50;
+          } else {
+            score += 100;
+          }
+        }
+      });
+      vaccines = vaccines.filter(v => !v.collected && v.y < H + 40);
+
+      // 무적 깜빡임
+      blinkTimer += dt;
+      if (blinkTimer > 100) {
+        blinkOn = !blinkOn;
+        blinkTimer = 0;
+      }
+    }
+
+    function drawPlaying() {
+      drawCyberBackground(0);
+      drawHUD();
+
+      // 장애물
+      obstacles.forEach(obs => {
+        drawVirus(LANES[obs.lane], obs.y, obs.size);
+      });
+
+      // 백신
+      vaccines.forEach(vac => {
+        drawVaccine(LANES[vac.lane], vac.y, vac.size);
+      });
+
+      // 플레이어
+      const invincible = Date.now() < invincibleUntil;
+      const showHit = playerAnim === 'hit' || playerAnim === 'recovery';
+      if (showHit || !invincible || blinkOn) {
+        drawPlayer(LANES[lane] - PLAYER_SIZE / 2, PLAYER_Y, PLAYER_SIZE);
+      }
+
+      // 조작 안내
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('← → MOVE', W / 2, H - 16);
+    }
+
+    // ─── Main Loop ───────────────────────────────────────────────
+    let lastTime = 0;
+
+    function gameLoop(timestamp) {
+      const dt = timestamp - lastTime;
+      lastTime = timestamp;
+
+      ctx.clearRect(0, 0, W, H);
+
+      switch (state) {
+        case STATE.TITLE:
+          drawTitle();
+          break;
+
+        case STATE.SELECT:
+          drawCharacterSelect();
+          break;
+
+        case STATE.COUNTDOWN:
+          countdownTimer += dt;
+          if (countdownTimer > 1000) {
+            countdownTimer = 0;
+            countdown--;
+            if (countdown <= 0) {
+              state = STATE.PLAYING;
+              resetGame();
+            }
+          }
+          drawCountdown();
+          break;
+
+        case STATE.PLAYING:
+          updatePlaying(dt);
+          drawPlaying();
+          break;
+
+        case STATE.GAMEOVER:
+          drawGameOver();
+          break;
+      }
+
+      syncBgm();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // ─── Input ───────────────────────────────────────────────────
+    function startFromTitle() {
+      unlockAudio();
+      state = STATE.SELECT;
+    }
+
+    function startGame() {
+      countdown = 3;
+      countdownTimer = 0;
+      state = STATE.COUNTDOWN;
+    }
+
+    function restartGame() {
+      resetGame();
+      countdown = 3;
+      countdownTimer = 0;
+      state = STATE.COUNTDOWN;
+    }
+
+    document.addEventListener('keydown', e => {
+      unlockAudio();
+      if (state === STATE.TITLE) {
+        startFromTitle();
+        return;
+      }
+
+      if (state === STATE.SELECT) {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+          selectedChar = selectedChar === 'bbia' ? 'ore' : 'bbia';
+        }
+        if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+          selectedChar = selectedChar === 'bbia' ? 'ore' : 'bbia';
+        }
+        if (e.key === 'Enter' || e.key === ' ') startGame();
+        return;
+      }
+
+      if (state === STATE.PLAYING) {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLane(-1);
+        if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveLane(1);
+        return;
+      }
+
+      if (state === STATE.GAMEOVER) {
+        if (e.key === 'c' || e.key === 'C') {
+          state = STATE.SELECT;
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ') restartGame();
+      }
+    });
+
+    canvas.addEventListener('click', e => {
+      unlockAudio();
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = W / rect.width;
+      const scaleY = H / rect.height;
+      const mx = (e.clientX - rect.left) * scaleX;
+      const my = (e.clientY - rect.top) * scaleY;
+
+      if (state === STATE.TITLE) {
+        startFromTitle();
+        return;
+      }
+
+      if (state === STATE.SELECT) {
+        const { y: cardY, h: cardH, w: cardW, leftX, rightX } = SELECT_CARD;
+        if (my >= cardY && my <= cardY + cardH) {
+          if (mx >= leftX - cardW / 2 && mx <= leftX + cardW / 2) selectedChar = 'bbia';
+          if (mx >= rightX - cardW / 2 && mx <= rightX + cardW / 2) selectedChar = 'ore';
+        }
+        // START 버튼
+        if (my >= H - 120 && my <= H - 76 && mx >= W / 2 - 80 && mx <= W / 2 + 80) {
+          startGame();
+        }
+        return;
+      }
+
+      if (state === STATE.GAMEOVER) {
+        if (my >= H * 0.76 && my <= H * 0.76 + 40 && mx >= W / 2 - 90 && mx <= W / 2 + 90) {
+          restartGame();
+        }
+      }
+    });
+
+    initCodeLines();
+    initAudio();
+    loadAssets().then(() => requestAnimationFrame(gameLoop));
+  </script>
+</body>
+</html>

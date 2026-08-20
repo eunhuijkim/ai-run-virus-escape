@@ -1,0 +1,14 @@
+{
+  "bbia": {
+    "front": ["front.png"],
+    "run": ["run_0.png", "run_1.png", "run_2.png", "run_3.png", "run_4.png"],
+    "recovery": ["recovery_0.png", "recovery_1.png", "recovery_2.png"],
+    "hit": ["hit_0.png", "hit_1.png", "hit_2.png", "hit_3.png", "hit_4.png"]
+  },
+  "ore": {
+    "front": ["front.png"],
+    "run": ["run_0.png", "run_1.png", "run_2.png", "run_3.png", "run_4.png"],
+    "recovery": ["recovery_0.png", "recovery_1.png", "recovery_2.png"],
+    "hit": ["hit_0.png", "hit_1.png", "hit_2.png", "hit_3.png", "hit_4.png"]
+  }
+}
