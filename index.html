@@ -35,12 +35,52 @@
       margin-bottom: 1rem;
     }
 
+    .game-wrap {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+    }
+
     #gameCanvas {
+      display: block;
       border: 2px solid #1a1a3a;
       border-radius: 8px;
       box-shadow: 0 0 40px rgba(0, 240, 255, 0.15);
       cursor: pointer;
       max-width: 100%;
+    }
+
+    .settings-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid rgba(0, 240, 255, 0.45);
+      border-radius: 8px;
+      background: rgba(10, 10, 18, 0.72);
+      color: #00f0ff;
+      cursor: pointer;
+      z-index: 2;
+    }
+
+    .settings-btn:hover,
+    .settings-btn:focus-visible {
+      background: rgba(0, 240, 255, 0.18);
+      outline: none;
+    }
+
+    .settings-btn[hidden] {
+      display: none;
+    }
+
+    .settings-btn svg {
+      width: 18px;
+      height: 18px;
     }
 
     .hint {
@@ -50,13 +90,139 @@
       text-align: center;
       line-height: 1.6;
     }
+
+    .settings-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(4, 4, 12, 0.72);
+      z-index: 10;
+    }
+
+    .settings-overlay[hidden] {
+      display: none;
+    }
+
+    .settings-panel {
+      width: min(320px, calc(100vw - 32px));
+      padding: 28px 24px 22px;
+      border: 1.5px solid rgba(0, 240, 255, 0.35);
+      border-radius: 12px;
+      background: #12121f;
+      box-shadow: 0 0 40px rgba(0, 240, 255, 0.12);
+    }
+
+    .settings-panel h2 {
+      margin-bottom: 22px;
+      font-size: 1.05rem;
+      letter-spacing: 0.12em;
+      text-align: center;
+      color: #00f0ff;
+    }
+
+    .volume-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.85rem;
+      color: #c8c8ee;
+    }
+
+    #bgmValue {
+      font-family: monospace;
+      color: #a855f7;
+    }
+
+    #bgmSlider {
+      width: 100%;
+      margin: 0 0 22px;
+      accent-color: #00f0ff;
+      cursor: pointer;
+    }
+
+    .settings-close {
+      width: 100%;
+      padding: 10px 0;
+      border: none;
+      border-radius: 8px;
+      background: #a855f7;
+      color: #fff;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .settings-close:hover,
+    .settings-close:focus-visible {
+      filter: brightness(1.1);
+      outline: none;
+    }
+
+    .settings-panel .settings-close + .settings-secondary {
+      margin-top: 10px;
+    }
+
+    .settings-secondary {
+      width: 100%;
+      padding: 10px 0;
+      border: 1.5px solid rgba(0, 240, 255, 0.45);
+      border-radius: 8px;
+      background: transparent;
+      color: #00f0ff;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .settings-secondary:hover,
+    .settings-secondary:focus-visible {
+      background: rgba(0, 240, 255, 0.18);
+      outline: none;
+    }
   </style>
 </head>
 <body>
   <h1>AI RUN : VIRUS ESCAPE</h1>
   <p class="subtitle">코드를 뚫고 달려라 — 바이러스를 피하고, 백신을 먹고, 살아남아라!</p>
-  <canvas id="gameCanvas" width="400" height="640"></canvas>
+  <div class="game-wrap">
+    <canvas id="gameCanvas" width="400" height="640"></canvas>
+    <button type="button" id="settingsBtn" class="settings-btn" aria-label="설정">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09A1.65 1.65 0 0 0 19.4 15z"></path>
+      </svg>
+    </button>
+    <button type="button" id="pauseBtn" class="settings-btn" aria-label="일시정지" hidden>
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+        <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+      </svg>
+    </button>
+  </div>
   <p class="hint">← → 또는 A D : 레인 이동 &nbsp;|&nbsp; 클릭으로 시작 · 사운드 ON</p>
+
+  <div id="settingsOverlay" class="settings-overlay" hidden>
+    <div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <h2 id="settingsTitle">설정</h2>
+      <div class="volume-row">
+        <label for="bgmSlider">배경음악</label>
+        <span id="bgmValue">40%</span>
+      </div>
+      <input type="range" id="bgmSlider" min="0" max="100" value="40" aria-label="배경음악 크기">
+      <button type="button" id="settingsClose" class="settings-close">닫기</button>
+    </div>
+  </div>
+
+  <div id="pauseOverlay" class="settings-overlay" hidden>
+    <div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <h2 id="pauseTitle">일시정지</h2>
+      <button type="button" id="resumeBtn" class="settings-close">계속하기</button>
+      <button type="button" id="pauseSettingsBtn" class="settings-secondary">설정</button>
+    </div>
+  </div>
 
   <script>
     // ─── Canvas & Assets ───────────────────────────────────────
@@ -125,6 +291,83 @@
       lastBgmState: -1
     };
 
+    const DEFAULT_BGM_VOLUME = 0.4;
+    let bgmVolume = (() => {
+      const saved = parseFloat(localStorage.getItem('aiRunBgmVolume'));
+      return Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : DEFAULT_BGM_VOLUME;
+    })();
+    let settingsOpen = false;
+    let paused = false;
+
+    const settingsBtn = document.getElementById('settingsBtn');
+    const settingsOverlay = document.getElementById('settingsOverlay');
+    const settingsClose = document.getElementById('settingsClose');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const pauseOverlay = document.getElementById('pauseOverlay');
+    const resumeBtn = document.getElementById('resumeBtn');
+    const pauseSettingsBtn = document.getElementById('pauseSettingsBtn');
+    const bgmSlider = document.getElementById('bgmSlider');
+    const bgmValue = document.getElementById('bgmValue');
+
+    function applyBgmVolume() {
+      if (!audio.bgmLobby) return;
+      audio.bgmLobby.volume = bgmVolume;
+      audio.bgmGame.volume = bgmVolume;
+    }
+
+    function setBgmVolume(value) {
+      bgmVolume = Math.min(1, Math.max(0, value));
+      localStorage.setItem('aiRunBgmVolume', String(bgmVolume));
+      applyBgmVolume();
+      syncVolumeUi();
+    }
+
+    function syncVolumeUi() {
+      const pct = Math.round(bgmVolume * 100);
+      bgmSlider.value = String(pct);
+      bgmValue.textContent = `${pct}%`;
+    }
+
+    function isInGame() {
+      return state === STATE.COUNTDOWN || state === STATE.PLAYING;
+    }
+
+    function syncHudButtons() {
+      const inGame = isInGame();
+      settingsBtn.hidden = settingsOpen || paused || inGame || state !== STATE.TITLE;
+      pauseBtn.hidden = settingsOpen || paused || !inGame;
+    }
+
+    function openSettings() {
+      settingsOpen = true;
+      syncVolumeUi();
+      settingsOverlay.hidden = false;
+      pauseOverlay.hidden = true;
+      syncHudButtons();
+      unlockAudio();
+    }
+
+    function closeSettings() {
+      settingsOpen = false;
+      settingsOverlay.hidden = true;
+      if (paused) pauseOverlay.hidden = false;
+      syncHudButtons();
+    }
+
+    function pauseGame() {
+      if (paused || !isInGame()) return;
+      paused = true;
+      pauseOverlay.hidden = false;
+      syncHudButtons();
+    }
+
+    function resumeGame() {
+      if (!paused) return;
+      paused = false;
+      pauseOverlay.hidden = true;
+      syncHudButtons();
+    }
+
     function initAudio() {
       audio.bgmLobby = new Audio('audio/bgm_lobby.mp3');
       audio.bgmGame = new Audio('audio/bgm_game.mp3');
@@ -132,10 +375,9 @@
       audio.sfxHeal = new Audio('audio/heal.wav');
       audio.bgmLobby.loop = true;
       audio.bgmGame.loop = true;
-      audio.bgmLobby.volume = 0.35;
-      audio.bgmGame.volume = 0.42;
       audio.sfxHit.volume = 0.7;
       audio.sfxHeal.volume = 0.55;
+      applyBgmVolume();
     }
 
     async function unlockAudio() {
@@ -151,7 +393,19 @@
 
     function syncBgm(force) {
       if (!audio.unlocked) return;
-      if (!force && audio.lastBgmState === state) return;
+
+      if (paused) {
+        audio.bgmLobby.pause();
+        audio.bgmGame.pause();
+        return;
+      }
+
+      if (!force && audio.lastBgmState === state) {
+        if (audio.currentBgm?.paused) {
+          audio.currentBgm.play().catch(() => {});
+        }
+        return;
+      }
       audio.lastBgmState = state;
 
       const lobby = state === STATE.TITLE || state === STATE.SELECT || state === STATE.GAMEOVER;
@@ -441,7 +695,7 @@
       ctx.fillStyle = '#00f0ff';
       ctx.font = 'bold 16px monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(`SCORE ${score}`, W - 12, 28);
+      ctx.fillText(`SCORE ${score}`, W - 52, 28);
       ctx.textAlign = 'left';
       drawHearts();
     }
@@ -728,20 +982,22 @@
           break;
 
         case STATE.COUNTDOWN:
-          countdownTimer += dt;
-          if (countdownTimer > 1000) {
-            countdownTimer = 0;
-            countdown--;
-            if (countdown <= 0) {
-              state = STATE.PLAYING;
-              resetGame();
+          if (!settingsOpen && !paused) {
+            countdownTimer += dt;
+            if (countdownTimer > 1000) {
+              countdownTimer = 0;
+              countdown--;
+              if (countdown <= 0) {
+                state = STATE.PLAYING;
+                resetGame();
+              }
             }
           }
           drawCountdown();
           break;
 
         case STATE.PLAYING:
-          updatePlaying(dt);
+          if (!settingsOpen && !paused) updatePlaying(dt);
           drawPlaying();
           break;
 
@@ -750,6 +1006,7 @@
           break;
       }
 
+      syncHudButtons();
       syncBgm();
       requestAnimationFrame(gameLoop);
     }
@@ -773,7 +1030,49 @@
       state = STATE.COUNTDOWN;
     }
 
+    settingsBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      openSettings();
+    });
+
+    pauseBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      pauseGame();
+    });
+
+    resumeBtn.addEventListener('click', resumeGame);
+
+    pauseSettingsBtn.addEventListener('click', openSettings);
+
+    pauseOverlay.addEventListener('click', e => {
+      if (e.target === pauseOverlay) resumeGame();
+    });
+
+    settingsClose.addEventListener('click', closeSettings);
+
+    settingsOverlay.addEventListener('click', e => {
+      if (e.target === settingsOverlay) closeSettings();
+    });
+
+    bgmSlider.addEventListener('input', () => {
+      setBgmVolume(Number(bgmSlider.value) / 100);
+      unlockAudio();
+    });
+
     document.addEventListener('keydown', e => {
+      if (settingsOpen) {
+        if (e.key === 'Escape') closeSettings();
+        return;
+      }
+
+      if (paused) {
+        if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ' || e.key === 'p' || e.key === 'P') {
+          e.preventDefault();
+          resumeGame();
+        }
+        return;
+      }
+
       unlockAudio();
       if (state === STATE.TITLE) {
         startFromTitle();
@@ -789,6 +1088,13 @@
         }
         if (e.key === 'Enter' || e.key === ' ') startGame();
         return;
+      }
+
+      if (state === STATE.COUNTDOWN || state === STATE.PLAYING) {
+        if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+          pauseGame();
+          return;
+        }
       }
 
       if (state === STATE.PLAYING) {
@@ -807,6 +1113,7 @@
     });
 
     canvas.addEventListener('click', e => {
+      if (settingsOpen || paused) return;
       unlockAudio();
       const rect = canvas.getBoundingClientRect();
       const scaleX = W / rect.width;
@@ -841,6 +1148,7 @@
 
     initCodeLines();
     initAudio();
+    syncVolumeUi();
     loadAssets().then(() => requestAnimationFrame(gameLoop));
   </script>
 </body>
